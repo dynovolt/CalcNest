@@ -1,0 +1,22 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: calcloop
+      POSTGRES_PASSWORD: calcloop
+      POSTGRES_DB: calcloop
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+  web:
+    build: .
+    depends_on:
+      - db
+    ports:
+      - "3000:3000"
+    environment:
+      DATABASE_URL: postgresql://calcloop:calcloop@db:5432/calcloop
+      JWT_SECRET: local-docker-secret-change-me
+volumes:
+  postgres-data:

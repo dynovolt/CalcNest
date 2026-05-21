@@ -1,0 +1,212 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum Role {
+  STUDENT
+  ADMIN
+}
+
+enum CalculatorCategory {
+  SCIENTIFIC
+  ENGINEERING
+}
+
+enum InventoryCondition {
+  NEW
+  EXCELLENT
+  GOOD
+  SERVICE_DUE
+  RETIRED
+}
+
+enum RentalStatus {
+  RESERVED
+  ACTIVE
+  EXTENDED
+  DUE_SOON
+  LATE
+  RETURNED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+}
+
+enum NotificationType {
+  OTP
+  RESERVATION
+  DUE_ALERT
+  RETURN_REMINDER
+  PAYMENT
+  SYSTEM
+}
+
+model User {
+  id              String         @id @default(cuid())
+  name            String
+  email           String         @unique
+  university      String         @default("MS Ramaiah University")
+  role            Role           @default(STUDENT)
+  phone           String?
+  studentId       String?
+  emailVerifiedAt DateTime?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  rentals         Rental[]
+  payments        Payment[]
+  otps            OtpVerification[]
+  notifications   Notification[]
+
+  @@index([role])
+  @@index([university])
+}
+
+model Calculator {
+  id             String             @id @default(cuid())
+  slug           String             @unique
+  name           String
+  brand          String
+  category       CalculatorCategory
+  heroImage      String
+  description    String
+  specifications Json
+  hourlyRate     Int
+  dailyRate      Int
+  weeklyRate     Int
+  deposit        Int
+  popularity     Int                @default(0)
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+  inventory      InventoryItem[]
+  rentals        Rental[]
+
+  @@index([category])
+  @@index([popularity])
+}
+
+model InventoryItem {
+  id           String             @id @default(cuid())
+  assetTag     String             @unique
+  calculatorId String
+  condition    InventoryCondition @default(EXCELLENT)
+  isAvailable  Boolean            @default(true)
+  campus       String             @default("MS Ramaiah University")
+  lastServiced DateTime?
+  calculator   Calculator         @relation(fields: [calculatorId], references: [id], onDelete: Cascade)
+  rentals      Rental[]
+  qrEvents     QrTransaction[]
+
+  @@index([calculatorId, isAvailable])
+  @@index([campus])
+}
+
+model Rental {
+  id             String       @id @default(cuid())
+  userId         String
+  calculatorId   String
+  inventoryItemId String?
+  status         RentalStatus @default(RESERVED)
+  unit           String
+  duration       Int
+  startAt        DateTime
+  dueAt          DateTime
+  returnedAt     DateTime?
+  baseAmount     Int
+  depositAmount  Int
+  lateFeeAmount  Int          @default(0)
+  pickupQr       String?
+  returnQr       String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  calculator     Calculator   @relation(fields: [calculatorId], references: [id], onDelete: Cascade)
+  inventoryItem  InventoryItem? @relation(fields: [inventoryItemId], references: [id])
+  payments       Payment[]
+  qrEvents       QrTransaction[]
+
+  @@index([userId, status])
+  @@index([calculatorId, startAt, dueAt])
+  @@index([status, dueAt])
+}
+
+model Payment {
+  id          String        @id @default(cuid())
+  userId      String
+  rentalId    String?
+  provider    String        @default("mock")
+  status      PaymentStatus @default(PENDING)
+  amount      Int
+  currency    String        @default("INR")
+  kind        String
+  reference   String        @unique
+  metadata    Json?
+  createdAt   DateTime      @default(now())
+  user        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  rental      Rental?       @relation(fields: [rentalId], references: [id], onDelete: SetNull)
+
+  @@index([status])
+}
+
+model OtpVerification {
+  id        String   @id @default(cuid())
+  email     String
+  codeHash  String
+  expiresAt DateTime
+  consumed  Boolean  @default(false)
+  attempts  Int      @default(0)
+  ipHash    String?
+  userId    String?
+  createdAt DateTime @default(now())
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([email, consumed])
+  @@index([expiresAt])
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  type      NotificationType
+  title     String
+  body      String
+  readAt    DateTime?
+  createdAt DateTime         @default(now())
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt])
+}
+
+model QrTransaction {
+  id              String        @id @default(cuid())
+  rentalId        String
+  inventoryItemId String?
+  action          String
+  payload         String
+  scannedBy       String?
+  createdAt       DateTime      @default(now())
+  rental          Rental        @relation(fields: [rentalId], references: [id], onDelete: Cascade)
+  inventoryItem   InventoryItem? @relation(fields: [inventoryItemId], references: [id])
+
+  @@index([rentalId, action])
+}
+
+model AnalyticsEvent {
+  id        String   @id @default(cuid())
+  name      String
+  value     Int      @default(1)
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  @@index([name, createdAt])
+}
