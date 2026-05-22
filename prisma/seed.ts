@@ -1,16 +1,41 @@
-import { PrismaClient, Role } from "@prisma/client";
-import { calculators } from "../lib/catalog";
+import { existsSync, readFileSync } from "node:fs";
 
-const prisma = new PrismaClient();
+function loadEnvFile() {
+  if (!existsSync(".env")) return;
+
+  const env = readFileSync(".env", "utf8");
+  for (const line of env.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+
+    const separator = trimmed.indexOf("=");
+    if (separator === -1) continue;
+
+    const key = trimmed.slice(0, separator).trim();
+    const rawValue = trimmed.slice(separator + 1).trim();
+    const value = rawValue.replace(/^["']|["']$/g, "");
+    process.env[key] ??= value;
+  }
+}
 
 async function main() {
+  loadEnvFile();
+  if (process.env.DIRECT_URL) {
+    process.env.DATABASE_URL = process.env.DIRECT_URL;
+  }
+  const { PrismaClient } = await import("@prisma/client");
+  const { calculators } = await import("../lib/catalog");
+  const prisma = new PrismaClient();
+
+  console.log("Seeding CalcLoop data...");
+
   const admin = await prisma.user.upsert({
     where: { email: "admin@msruas.edu.in" },
     update: {},
     create: {
       name: "CalcLoop Admin",
       email: "admin@msruas.edu.in",
-      role: Role.ADMIN,
+      role: "ADMIN",
       university: "MS Ramaiah University",
       emailVerifiedAt: new Date()
     }
@@ -22,7 +47,7 @@ async function main() {
     create: {
       name: "Aarav Student",
       email: "student@msruas.edu.in",
-      role: Role.STUDENT,
+      role: "STUDENT",
       studentId: "MSR-ENG-2042",
       university: "MS Ramaiah University",
       emailVerifiedAt: new Date()
@@ -30,6 +55,7 @@ async function main() {
   });
 
   for (const item of calculators) {
+    const { quantity, assetPrefix, ...calculatorData } = item;
     const calculator = await prisma.calculator.upsert({
       where: { slug: item.slug },
       update: {
@@ -45,15 +71,15 @@ async function main() {
         deposit: item.deposit,
         popularity: item.popularity
       },
-      create: item
+      create: calculatorData
     });
 
-    for (let index = 1; index <= item.quantity; index += 1) {
+    for (let index = 1; index <= quantity; index += 1) {
       await prisma.inventoryItem.upsert({
-        where: { assetTag: `${item.assetPrefix}-${String(index).padStart(3, "0")}` },
+        where: { assetTag: `${assetPrefix}-${String(index).padStart(3, "0")}` },
         update: {},
         create: {
-          assetTag: `${item.assetPrefix}-${String(index).padStart(3, "0")}`,
+          assetTag: `${assetPrefix}-${String(index).padStart(3, "0")}`,
           calculatorId: calculator.id,
           condition: index % 6 === 0 ? "GOOD" : index % 4 === 0 ? "NEW" : "EXCELLENT",
           isAvailable: index % 5 !== 0,
@@ -89,14 +115,27 @@ async function main() {
       { name: "late_return", value: 5, metadata: { campus: "MS Ramaiah University" } }
     ]
   });
+
+  const [userCount, calculatorCount, inventoryCount, notificationCount, analyticsCount] = await Promise.all([
+    prisma.user.count(),
+    prisma.calculator.count(),
+    prisma.inventoryItem.count(),
+    prisma.notification.count(),
+    prisma.analyticsEvent.count()
+  ]);
+
+  console.log("Seed complete:");
+  console.log(`- Users: ${userCount}`);
+  console.log(`- Calculators: ${calculatorCount}`);
+  console.log(`- Inventory items: ${inventoryCount}`);
+  console.log(`- Notifications: ${notificationCount}`);
+  console.log(`- Analytics events: ${analyticsCount}`);
+
+  await prisma.$disconnect();
 }
 
 main()
-  .then(async () => {
-    await prisma.$disconnect();
-  })
   .catch(async (error) => {
     console.error(error);
-    await prisma.$disconnect();
     process.exit(1);
   });
